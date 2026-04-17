@@ -1,4 +1,3 @@
-// Fork from: github.com/alexedwards/argon2id
 package argon2id
 
 import (
@@ -116,24 +115,26 @@ func ComparePasswordAndHash[T interface{ string | []byte }](password T, hash []b
 // CheckHash is like ComparePasswordAndHash, except it also returns the params that the hash was
 // created with. This can be useful if you want to update your hash params over time (which you
 // should).
-func CheckHash[T interface{ string | []byte }](password T, hash []byte) (match bool, params *Params, err error) {
-	params, salt, key, err := DecodeHash(hash)
+func CheckHash[T interface{ string | []byte }](password T, hash []byte) (match bool, params *DecodedParams, err error) {
+	params, err = DecodeHash(hash)
 	if err != nil {
 		return false, nil, err
 	}
 
-	otherKey := argon2.IDKey([]byte(password), salt, params.Iterations, params.Memory, params.Parallelism, params.KeyLength)
+	otherKey := argon2.IDKey([]byte(password), params.Salt, params.Iterations, params.Memory, params.Parallelism, uint32(len(params.Key)))
 
-	keyLen := int32(len(key))
+	keyLen := int32(len(params.Key))
 	otherKeyLen := int32(len(otherKey))
 
 	if subtle.ConstantTimeEq(keyLen, otherKeyLen) == 0 {
 		return false, params, nil
 	}
-	if subtle.ConstantTimeCompare(key, otherKey) == 1 {
-		return true, params, nil
+
+	if subtle.ConstantTimeCompare(params.Key, otherKey) == 0 {
+		return false, params, nil
 	}
-	return false, params, nil
+
+	return true, params, nil
 }
 
 func generateRandomBytes(n uint32) ([]byte, error) {
@@ -146,59 +147,86 @@ func generateRandomBytes(n uint32) ([]byte, error) {
 	return b, nil
 }
 
+type DecodedParams struct {
+	Version uint32
+
+	// The amount of memory used by the algorithm (in kibibytes).
+	Memory uint32
+
+	// The number of iterations over the memory.
+	Iterations uint32
+
+	// The number of threads (or lanes) used by the algorithm.
+	Parallelism uint8
+
+	Salt []byte
+
+	Key []byte
+}
+
+func (p *DecodedParams) Params() Params {
+	return Params{
+		Memory:      p.Memory,
+		Iterations:  p.Iterations,
+		Parallelism: p.Parallelism,
+		SaltLength:  uint32(len(p.Salt)),
+		KeyLength:   uint32(len(p.Key)),
+	}
+}
+
 // DecodeHash expects a hash created from this package, and parses it to return the params used to
 // create it, as well as the salt and key (password hash).
-func DecodeHash(hash []byte) (params *Params, salt, key []byte, err error) {
+func DecodeHash(hash []byte) (params *DecodedParams, err error) {
 	r := bytes.NewReader(hash)
 
 	_, err = fmt.Fscanf(r, "$argon2id$")
 	if err != nil {
-		return nil, nil, nil, ErrIncompatibleVariant
+		return nil, ErrIncompatibleVariant
 	}
 
 	var version int
 	_, err = fmt.Fscanf(r, "v=%d$", &version)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	if version != argon2.Version {
-		return nil, nil, nil, ErrIncompatibleVersion
+		return nil, ErrIncompatibleVersion
 	}
 
-	params = &Params{}
+	params = &DecodedParams{Version: uint32(version)}
 	_, err = fmt.Fscanf(r, "m=%d,t=%d,p=%d$", &params.Memory, &params.Iterations, &params.Parallelism)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 
 	rest, err := io.ReadAll(r)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	if bytes.ContainsAny(rest, "\r\n") { // base64 decoder ignores these
-		return nil, nil, nil, ErrInvalidHash
+		return nil, ErrInvalidHash
 	}
 
 	var i int
 	if i = bytes.IndexByte(rest, '$'); i == -1 {
-		return nil, nil, nil, ErrInvalidHash
+		return nil, ErrInvalidHash
 	}
 
 	b64Enc := base64.RawStdEncoding.Strict()
 
-	salt = make([]byte, b64Enc.DecodedLen(i))
+	salt := make([]byte, b64Enc.DecodedLen(i))
 	_, err = b64Enc.Decode(salt, rest[:i])
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
-	params.SaltLength = uint32(len(salt))
+	params.Salt = salt
 
-	key = make([]byte, b64Enc.DecodedLen(len(rest)-i-1))
+	key := make([]byte, b64Enc.DecodedLen(len(rest)-i-1))
 	_, err = b64Enc.Decode(key, rest[i+1:])
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
-	params.KeyLength = uint32(len(key))
+	params.Key = key
 
-	return params, salt, key, nil
+	return params, nil
 }

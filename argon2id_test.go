@@ -130,21 +130,21 @@ func TestDecodeHash(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	params, _, _, err := DecodeHash(hash)
+	params, err := DecodeHash(hash)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *params != *DefaultParams {
+	if params.Params() != *DefaultParams {
 		t.Fatalf("expected %#v got %#v", *DefaultParams, *params)
 	}
 
 	for _, c := range []string{"v", "m", "t", "p"} {
 		re := regexp.MustCompile("([$,])(" + c + "=[^$,]+)")
-		_, _, _, err = DecodeHash(re.ReplaceAll(bugHash, []byte("$1JUNK+$2")))
+		_, err = DecodeHash(re.ReplaceAll(bugHash, []byte("$1JUNK+$2")))
 		if err == nil {
 			t.Fatalf("leading %s key junk should fail decode", c)
 		}
-		_, _, _, err = DecodeHash(re.ReplaceAll(bugHash, []byte("$1$2+JUNK")))
+		_, err = DecodeHash(re.ReplaceAll(bugHash, []byte("$1$2+JUNK")))
 		if err == nil {
 			t.Fatalf("trailing %s value junk should fail decode", c)
 		}
@@ -152,7 +152,7 @@ func TestDecodeHash(t *testing.T) {
 
 	i := bytes.LastIndex(bugHash, []byte{'$'})
 
-	_, _, _, err = DecodeHash(append(append(bugHash[:i], []byte("\r$\n")...), bugHash[i+1:]...))
+	_, err = DecodeHash(append(append(bugHash[:i], []byte("\r$\n")...), bugHash[i+1:]...))
 	if err == nil {
 		t.Fatalf(`\r and \n in base64 data should fail decode`)
 	}
@@ -169,11 +169,11 @@ func TestDecodeHashBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	params, _, _, err := DecodeHash(hash)
+	params, err := DecodeHash(hash)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *params != *DefaultParams {
+	if params.Params() != *DefaultParams {
 		t.Fatalf("expected %#v got %#v", *DefaultParams, *params)
 	}
 }
@@ -191,7 +191,7 @@ func TestCheckHash(t *testing.T) {
 	if !ok {
 		t.Fatal("expected password to match")
 	}
-	if *params != *DefaultParams {
+	if params.Params() != *DefaultParams {
 		t.Fatalf("expected %#v got %#v", *DefaultParams, *params)
 	}
 }
@@ -214,7 +214,7 @@ func TestCheckHashBytes(t *testing.T) {
 	if !ok {
 		t.Fatal("expected password to match")
 	}
-	if *params != *DefaultParams {
+	if params.Params() != *DefaultParams {
 		t.Fatalf("expected %#v got %#v", *DefaultParams, *params)
 	}
 }
